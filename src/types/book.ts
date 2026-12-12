@@ -1,9 +1,12 @@
+export const ADMIN_EMAIL = 'mdrabbimia.info@gmail.com';
+
 export const BOOK_CATEGORIES = [
   'উপন্যাস',
   'গল্প',
   'কবিতা',
   'ইসলামিক',
   'বিজ্ঞান ও প্রযুক্তি',
+  'প্রোগ্রামিং ও কোডিং',
   'ইতিহাস',
   'একাডেমিক',
   'আত্ম-উন্নয়ন',
@@ -13,7 +16,15 @@ export const BOOK_CATEGORIES = [
 
 export type BookCategory = (typeof BOOK_CATEGORIES)[number];
 
-export const BOOK_LANGUAGES = ['বাংলা', 'English', 'দ্বিভাষিক'] as const;
+export const BOOK_LANGUAGES = [
+  'বাংলা',
+  'English',
+  'দ্বিভাষিক',
+  'আরবি',
+  'হিন্দি',
+  'উর্দু',
+  'অন্যান্য ভাষা',
+] as const;
 export type BookLanguage = (typeof BOOK_LANGUAGES)[number];
 
 export const COVER_THEMES = [

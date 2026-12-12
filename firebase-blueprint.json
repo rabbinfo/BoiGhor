@@ -1,5 +1,23 @@
 {
   "entities": {
+    "AdminUser": {
+      "title": "AdminUser",
+      "description": "Authorized BoiGhor administrator allowed to upload and manage books.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "role": {
+          "type": "string",
+          "enum": ["admin"]
+        }
+      },
+      "required": ["uid", "role"]
+    },
     "UserProfile": {
       "title": "UserProfile",
       "description": "Authenticated BoiGhor reader and author profile with isolated PII.",
@@ -38,7 +56,7 @@
     },
     "Book": {
       "title": "Book",
-      "description": "An uploaded book record in the BoiGhor digital library.",
+      "description": "An admin-uploaded book record in the BoiGhor digital library.",
       "type": "object",
       "properties": {
         "title": {
@@ -59,6 +77,7 @@
             "কবিতা",
             "ইসলামিক",
             "বিজ্ঞান ও প্রযুক্তি",
+            "প্রোগ্রামিং ও কোডিং",
             "ইতিহাস",
             "একাডেমিক",
             "আত্ম-উন্নয়ন",
@@ -68,7 +87,7 @@
         },
         "language": {
           "type": "string",
-          "enum": ["বাংলা", "English", "দ্বিভাষিক"]
+          "enum": ["বাংলা", "English", "দ্বিভাষিক", "আরবি", "হিন্দি", "উর্দু", "অন্যান্য ভাষা"]
         },
         "description": {
           "type": "string",
@@ -225,13 +244,17 @@
     }
   },
   "firestore": {
+    "/admins/{adminId}": {
+      "schema": { "$ref": "#/entities/AdminUser" },
+      "description": "Admin role registry (client writes forbidden)."
+    },
     "/users/{userId}": {
       "schema": { "$ref": "#/entities/UserProfile" },
       "description": "Owner-only user profile document storing isolated PII."
     },
     "/books/{bookId}": {
       "schema": { "$ref": "#/entities/Book" },
-      "description": "Uploaded books with public or private visibility."
+      "description": "Admin-uploaded books with public or private visibility."
     },
     "/books/{bookId}/chapters/{chapterId}": {
       "schema": { "$ref": "#/entities/Chapter" },

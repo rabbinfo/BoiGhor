@@ -1,66 +1,100 @@
 import React, { useState } from 'react';
-import { Check, Code2, Copy, FolderGit2, Layers, Smartphone } from 'lucide-react';
+import { Check, Code2, Copy, FolderGit2, Layers, ShieldCheck, Smartphone } from 'lucide-react';
 import { PWAInstallButton } from './PWAInstallButton';
 
-const KOTLIN_BOOK_SNIPPET = `// app/src/main/java/com/rabbinfo/boighor/model/Book.kt
-package com.rabbinfo.boighor.model
+const PYTHON_ADMIN_SNIPPET = `# scripts/boighor_admin_uploader.py (Python + PyMuPDF + Firebase Admin)
+import firebase_admin
+from firebase_admin import credentials, firestore
+import fitz  # pip install pymupdf firebase-admin
 
-data class Book(
-    val id: String = "",
-    val title: String = "",
-    val author: String = "",
-    val category: String = "উপন্যাস",
-    val language: String = "বাংলা",
-    val fileFormat: String = "pdf",
-    val chapterCount: Int = 1,
-    val visibility: String = "public",
-    val uploaderId: String = ""
-)`;
+def upload_pdf_as_admin(creds_path, db_id, pdf_path, title, author, admin_uid):
+    cred = credentials.Certificate(creds_path)
+    firebase_admin.initialize_app(cred)
+    db = firestore.client(database_id=db_id)
 
-const COMPOSE_UI_SNIPPET = `// app/src/main/java/com/rabbinfo/boighor/ui/BoiGhorHomeScreen.kt
-package com.rabbinfo.boighor.ui
+    doc = fitz.open(pdf_path)
+    text = "\\n\\n".join(page.get_text("text") for page in doc).strip()
+    book_ref = db.collection("books").document()
 
-import androidx.compose.foundation.layout.*
-import androidx.compose.foundation.lazy.grid.*
-import androidx.compose.material3.*
-import androidx.compose.runtime.*
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.unit.dp
-import com.rabbinfo.boighor.model.Book
+    batch = db.batch()
+    batch.set(book_ref, {
+        "title": title,
+        "author": author,
+        "category": "প্রোগ্রামিং ও কোডিং",
+        "language": "বাংলা",
+        "visibility": "public",
+        "uploaderId": admin_uid,
+        "createdAt": firestore.SERVER_TIMESTAMP,
+        "updatedAt": firestore.SERVER_TIMESTAMP,
+    })
+    batch.set(book_ref.collection("chapters").document("ch_1"), {
+        "bookId": book_ref.id,
+        "chapterIndex": 0,
+        "title": "অধ্যায় ১",
+        "content": text[:120000],
+        "uploaderId": admin_uid,
+        "createdAt": firestore.SERVER_TIMESTAMP,
+    })
+    batch.commit()`;
 
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-fun BoiGhorHomeScreen(
-    books: List<Book>,
-    onUploadClick: () -> Unit,
-    onBookClick: (Book) -> Unit
+const JAVASCRIPT_UPLOADER_SNIPPET = `// scripts/boighor_cli_uploader.mjs (JavaScript / Node.js ESM)
+import fs from 'node:fs/promises';
+import { initializeApp } from 'firebase/app';
+import { getFirestore, doc, writeBatch, serverTimestamp } from 'firebase/firestore';
+
+export async function splitAndPublishText(db, adminUser, filePath, meta) {
+  const raw = (await fs.readFile(filePath, 'utf8')).trim();
+  const bookId = \`book_\${Date.now()}\`;
+  const batch = writeBatch(db);
+
+  batch.set(doc(db, 'books', bookId), {
+    ...meta,
+    uploaderId: adminUser.uid,
+    createdAt: serverTimestamp(),
+    updatedAt: serverTimestamp(),
+  });
+
+  batch.set(doc(db, 'books', bookId, 'chapters', 'ch_1'), {
+    bookId,
+    chapterIndex: 0,
+    title: 'অধ্যায় ১',
+    content: raw.slice(0, 120000),
+    uploaderId: adminUser.uid,
+    createdAt: serverTimestamp(),
+  });
+
+  await batch.commit();
+}`;
+
+const KOTLIN_ADMIN_SNIPPET = `// android/BoiGhorAdmin.kt (Kotlin + Jetpack Compose + Firebase)
+object BoiGhorAdminConfig {
+    const val ADMIN_EMAIL = "mdrabbimia.info@gmail.com"
+}
+
+class AdminBookRepository(
+    private val auth: FirebaseAuth = FirebaseAuth.getInstance(),
+    private val db: FirebaseFirestore = FirebaseFirestore.getInstance()
 ) {
-    Scaffold(
-        topBar = { TopAppBar(title = { Text("BoiGhor — বইঘর") }) },
-        floatingActionButton = {
-            ExtendedFloatingActionButton(
-                onClick = onUploadClick,
-                text = { Text("বই আপলোড") },
-                icon = {}
-            )
-        }
-    ) { padding ->
-        LazyVerticalGrid(
-            columns = GridCells.Adaptive(minSize = 150.dp),
-            contentPadding = padding,
-            modifier = Modifier.fillMaxSize().padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-            horizontalArrangement = Arrangement.spacedBy(12.dp)
-        ) {
-            items(books, key = { it.id }) { book ->
-                Card(onClick = { onBookClick(book) }) {
-                    Column(Modifier.padding(12.dp)) {
-                        Text(book.title, style = MaterialTheme.typography.titleMedium)
-                        Text(book.author, style = MaterialTheme.typography.bodySmall)
-                    }
-                }
-            }
-        }
+    fun isVerifiedAdmin(): Boolean {
+        val user = auth.currentUser ?: return false
+        return user.isEmailVerified &&
+            user.email.equals(BoiGhorAdminConfig.ADMIN_EMAIL, ignoreCase = true)
+    }
+
+    fun publishBook(title: String, author: String, content: String) {
+        if (!isVerifiedAdmin()) return // Blocked for non-admin users
+        val bookId = "book_\${System.currentTimeMillis()}"
+        val batch = db.batch()
+        val bookRef = db.collection("books").document(bookId)
+        batch.set(bookRef, mapOf(
+            "title" to title,
+            "author" to author,
+            "visibility" to "public",
+            "uploaderId" to auth.currentUser!!.uid,
+            "createdAt" to FieldValue.serverTimestamp(),
+            "updatedAt" to FieldValue.serverTimestamp()
+        ))
+        batch.commit()
     }
 }`;
 
@@ -83,64 +117,68 @@ dependencies {
 
 const RECOMMENDED_FEATURES = [
   {
-    title: '০১. সর্বজনীন ফাইল আপলোড (PDF, EPUB, TXT)',
-    detail: 'ফোন থেকে যেকোনো PDF, EPUB বা Text বই আপলোড করে ক্লাউড ও ডিভাইসে সেভ রাখা।',
+    title: '০১. অ্যাডমিন প্রাইভেট আপলোড লক',
+    detail: 'ডাটাবেস ও অ্যাপ লেভেলে অ্যাডমিন ব্যতীত অন্য কেউ বই আপলোড, এডিট বা ডিলিট করতে পারবে না।',
   },
   {
-    title: '০২. কাস্টম রিডার (সাদা, সেপিয়া ও ডার্ক মোড)',
+    title: '০২. বহুভাষিক ও প্রোগ্রামিং লাইব্রেরি',
+    detail: 'বাংলা, English, দ্বিভাষিক, আরবি, হিন্দি, উর্দু এবং Python/JS/Kotlin কোডিং বই পড়ার সুবিধা।',
+  },
+  {
+    title: '০৩. কাস্টম রিডার (সাদা, সেপিয়া ও ডার্ক মোড)',
     detail: 'চোখের আরামের জন্য পৃষ্ঠার রঙ পরিবর্তন, বাংলা ফন্ট সাইজ ছোট-বড় করা এবং সূচিপত্র নেভিগেশন।',
   },
   {
-    title: '০৩. অফলাইন রিডিং ও বুকমার্ক সিঙ্ক',
-    detail: 'ইন্টারনেট ছাড়াও ডাউনলোড করা বই পড়া এবং শেষ পড়া অধ্যায় স্বয়ংক্রিয়ভাবে মনে রাখা।',
+    title: '০৪. অফলাইন PDF ক্যাশ ও বুকমার্ক সিঙ্ক',
+    detail: 'ইন্টারনেট ছাড়াও PDF বই পড়া এবং প্রতিটি পাঠকের ব্যক্তিগত শেলফে পড়ার অগ্রগতি সেভ রাখা।',
   },
   {
-    title: '০৪. স্মার্ট ক্যাটাগরি ও বাংলা সার্চ',
-    detail: 'উপন্যাস, গল্প, কবিতা, ইসলামিক, একাডেমিক ও বিজ্ঞান ক্যাটাগরি অনুযায়ী দ্রুত বই খোঁজা।',
+    title: '০৫. Python বাল্ক PDF আপলোডার',
+    detail: 'বড় PDF বইগুলোকে Python (PyMuPDF) দিয়ে স্বয়ংক্রিয়ভাবে অধ্যায়ে ভাগ করে আপলোড করার স্ক্রিপ্ট।',
   },
   {
-    title: '০৫. পাবলিক ও প্রাইভেট শেলফ',
-    detail: 'আপলোড করা বই সবার জন্য উন্মুক্ত (Public) অথবা একান্ত ব্যক্তিগত (Private) রাখার সুবিধা।',
-  },
-  {
-    title: '০৬. অডিও বুক / Text-to-Speech (পরবর্তী ধাপ)',
-    detail: 'অ্যান্ড্রয়েডে বাংলা ভয়েস দিয়ে বই শুনে পড়ার সুবিধা এবং হাইলাইট নোট সংরক্ষণ।',
+    title: '০৬. Android Kotlin + Compose অ্যাপ',
+    detail: 'Play Store-এ প্রকাশের জন্য প্রস্তুত Kotlin ডেটা মডেল, অ্যাডমিন গেট এবং Gradle কনফিগ।',
   },
 ];
 
 const TECH_STACK_ROWS = [
   {
-    layer: 'অ্যান্ড্রয়েড নেটিভ UI (Play Store APK)',
+    layer: 'অ্যান্ড্রয়েড নেটিভ অ্যাপ (APK / AAB)',
     language: 'Kotlin + Jetpack Compose',
-    purpose: 'আধুনিক Material 3 ডিজাইন, দ্রুত স্ক্রল ও অফিশিয়াল অ্যান্ড্রয়েড অভিজ্ঞতা',
+    purpose: 'Play Store-এর জন্য Material 3 নেটিভ অ্যান্ড্রয়েড অ্যাপ ও অ্যাডমিন প্যানেল',
   },
   {
-    layer: 'ওয়েব + ইনস্টলেবল অ্যান্ড্রয়েড অ্যাপ (PWA)',
-    language: 'TypeScript + React + Tailwind',
-    purpose: 'এই প্রজেক্টটিই—যা ব্রাউজারে চলে ও সরাসরি অ্যান্ড্রয়েডে অ্যাপ হিসেবে ইনস্টল করা যায়',
+    layer: 'ওয়েব ও অ্যান্ড্রয়েড ইনস্টলেবল PWA',
+    language: 'JavaScript / TypeScript + React',
+    purpose: 'এই প্রজেক্টটিই—যা ওয়েব ও অ্যান্ড্রয়েড উভয় ডিভাইসে ইনস্টল হয়ে অফলাইনে চলে',
   },
   {
-    layer: 'ডাটাবেস ও লগইন ব্যাকএন্ড',
-    language: 'Firebase Firestore & Auth',
-    purpose: 'বইয়ের তালিকা, অধ্যায়, ইউজার অ্যাকাউন্ট ও রিয়েল-টাইম বুকমার্ক সংরক্ষণ',
+    layer: 'বাল্ক PDF পার্সিং ও অটোমেশন',
+    language: 'Python (PyMuPDF + Firebase Admin)',
+    purpose: 'কম্পিউটার বা সার্ভার থেকে বড় PDF বই অধ্যায়ে ভাগ করে ডাটাবেসে আপলোড করা',
   },
   {
-    layer: 'অফলাইন ফাইল ও ক্যাশ',
-    language: 'Room (Android) / IndexedDB (PWA)',
-    purpose: 'বড় PDF ফাইল ডিভাইসে অফলাইন সংরক্ষণ করে দ্রুত খোলার জন্য',
+    layer: 'ডাটাবেস নিরাপত্তা ও রোল-গেট',
+    language: 'Firestore Security Rules',
+    purpose: 'সার্ভার-সাইডে অ্যাডমিন ইমেইল যাচাই করে সাধারণ ইউজারের আপলোড ব্লক করা',
   },
 ];
 
 export const AndroidBlueprintView: React.FC = () => {
-  const [activeCode, setActiveCode] = useState<'kotlin' | 'compose' | 'gradle'>('kotlin');
+  const [activeCode, setActiveCode] = useState<'python' | 'javascript' | 'kotlin' | 'gradle'>(
+    'python',
+  );
   const [copied, setCopied] = useState(false);
 
   const snippet =
-    activeCode === 'kotlin'
-      ? KOTLIN_BOOK_SNIPPET
-      : activeCode === 'compose'
-        ? COMPOSE_UI_SNIPPET
-        : GRADLE_SNIPPET;
+    activeCode === 'python'
+      ? PYTHON_ADMIN_SNIPPET
+      : activeCode === 'javascript'
+        ? JAVASCRIPT_UPLOADER_SNIPPET
+        : activeCode === 'kotlin'
+          ? KOTLIN_ADMIN_SNIPPET
+          : GRADLE_SNIPPET;
 
   const handleCopy = async () => {
     await navigator.clipboard.writeText(snippet);
@@ -153,11 +191,15 @@ export const AndroidBlueprintView: React.FC = () => {
       {/* Header Summary */}
       <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 flex flex-col md:flex-row md:items-center justify-between gap-5">
         <div className="space-y-1.5 max-w-2xl">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-400">
+            <ShieldCheck className="w-4 h-4" />
+            <span>Admin-Only Private Upload + Multi-Language Stack</span>
+          </div>
           <h2 className="text-2xl font-bold text-slate-900 dark:text-slate-100">
-            BoiGhor অ্যান্ড্রয়েড ও GitHub ডেভেলপমেন্ট গাইড
+            Python, JavaScript, TypeScript ও Kotlin কোডিং আর্কিটেকচার
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-            আপনার <span className="font-mono-code font-medium">github.com/rabbinfo/BoiGhor</span> প্রজেক্টের জন্য কী কী ফিচার, প্রোগ্রামিং ভাষা ও আর্কিটেকচার প্রয়োজন তার পূর্ণাঙ্গ রোডম্যাপ নিচে দেওয়া হলো।
+            আপনার <span className="font-mono-code font-medium">github.com/rabbinfo/BoiGhor</span> রিপোজিটরির জন্য Python অটোমেশন স্ক্রিপ্ট, JavaScript/TypeScript PWA এবং Android Kotlin কোড একসাথে যুক্ত করা হয়েছে।
           </p>
         </div>
         <PWAInstallButton />
@@ -168,7 +210,7 @@ export const AndroidBlueprintView: React.FC = () => {
         <div className="flex items-center gap-2">
           <Layers className="w-5 h-5 text-teal-700 dark:text-teal-400" />
           <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            BoiGhor অ্যাপে যেসব ফিচার রাখা সবচেয়ে ভালো হবে
+            আপগ্রেড করা BoiGhor-এর মূল সুবিধাসমূহ
           </h3>
         </div>
         <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
@@ -193,16 +235,16 @@ export const AndroidBlueprintView: React.FC = () => {
         <div className="flex items-center gap-2">
           <Smartphone className="w-5 h-5 text-teal-700 dark:text-teal-400" />
           <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-            কী কী কোডিং ও প্রোগ্রামিং ভাষা লাগবে?
+            প্রজেক্টে ব্যবহৃত প্রোগ্রামিং ভাষা ও কাজ
           </h3>
         </div>
         <div className="overflow-x-auto rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900">
           <table className="w-full text-left border-collapse text-sm">
             <thead>
               <tr className="border-b border-slate-200 dark:border-slate-800 text-xs text-slate-500 dark:text-slate-400">
-                <th className="py-3.5 px-4 font-semibold">অংশ</th>
-                <th className="py-3.5 px-4 font-semibold">প্রোগ্রামিং ভাষা / টুল</th>
-                <th className="py-3.5 px-4 font-semibold">কাজ ও সুবিধা</th>
+                <th className="py-3.5 px-4 font-semibold">স্তর (Layer)</th>
+                <th className="py-3.5 px-4 font-semibold">প্রোগ্রামিং ভাষা</th>
+                <th className="py-3.5 px-4 font-semibold">ভূমিকা ও ব্যবহার</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
@@ -224,49 +266,37 @@ export const AndroidBlueprintView: React.FC = () => {
         </div>
       </div>
 
-      {/* Native Android Kotlin Starter Code */}
+      {/* Multi-Language Code Viewer */}
       <div className="space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex items-center gap-2">
             <Code2 className="w-5 h-5 text-teal-700 dark:text-teal-400" />
             <h3 className="text-lg font-bold text-slate-900 dark:text-slate-100">
-              Android Studio (Kotlin + Compose) স্টার্টার কোড
+              রিপোজিটরি কোড মডিউল (Python · JS · Kotlin)
             </h3>
           </div>
-          <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 self-start">
-            <button
-              type="button"
-              onClick={() => setActiveCode('kotlin')}
-              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                activeCode === 'kotlin'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              Book.kt
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveCode('compose')}
-              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                activeCode === 'compose'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              HomeScreen.kt
-            </button>
-            <button
-              type="button"
-              onClick={() => setActiveCode('gradle')}
-              className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-                activeCode === 'gradle'
-                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-                  : 'text-slate-600 dark:text-slate-400'
-              }`}
-            >
-              build.gradle.kts
-            </button>
+          <div className="inline-flex flex-wrap p-1 rounded-xl bg-slate-100 dark:bg-slate-800 self-start gap-1">
+            {(
+              [
+                { id: 'python', label: 'Python' },
+                { id: 'javascript', label: 'JavaScript' },
+                { id: 'kotlin', label: 'Kotlin' },
+                { id: 'gradle', label: 'Gradle' },
+              ] as const
+            ).map((tab) => (
+              <button
+                key={tab.id}
+                type="button"
+                onClick={() => setActiveCode(tab.id)}
+                className={`min-h-[36px] px-3 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                  activeCode === tab.id
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                    : 'text-slate-600 dark:text-slate-400'
+                }`}
+              >
+                {tab.label}
+              </button>
+            ))}
           </div>
         </div>
 

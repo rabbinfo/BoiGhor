@@ -1,9 +1,10 @@
 import React, { useState } from 'react';
-import { Check, FileText, Lock, Globe, UploadCloud } from 'lucide-react';
+import { Check, FileText, Globe, Lock, ShieldAlert, ShieldCheck, UploadCloud } from 'lucide-react';
 import { User } from 'firebase/auth';
 import { collection, doc, serverTimestamp, writeBatch } from 'firebase/firestore';
 import { db, handleFirestoreError, OperationType } from '../firebase';
 import {
+  ADMIN_EMAIL,
   BLUEPRINT_LIMITS,
   BOOK_CATEGORIES,
   BOOK_LANGUAGES,
@@ -20,6 +21,7 @@ import { saveLocalPdf } from '../utils/localPdfStore';
 
 interface UploadBookViewProps {
   user: User | null;
+  isAdmin: boolean;
   onRequireSignIn: () => void;
   onBookUploaded: (book: BookRecord) => void;
 }
@@ -41,11 +43,14 @@ function splitTextIntoChapters(rawText: string): DraftChapter[] {
     const sections: DraftChapter[] = [];
     for (let i = 0; i < matches.length; i++) {
       const start = matches[i].index ?? 0;
-      const end = i + 1 < matches.length ? (matches[i + 1].index ?? cleaned.length) : cleaned.length;
+      const end =
+        i + 1 < matches.length ? (matches[i + 1].index ?? cleaned.length) : cleaned.length;
       const block = cleaned.slice(start, end).trim();
       const firstNewline = block.indexOf('\n');
       const rawTitle =
-        firstNewline > -1 ? block.slice(0, firstNewline).replace(/^#+\s*/, '').trim() : `অধ্যায় ${i + 1}`;
+        firstNewline > -1
+          ? block.slice(0, firstNewline).replace(/^#+\s*/, '').trim()
+          : `অধ্যায় ${i + 1}`;
       const body = firstNewline > -1 ? block.slice(firstNewline + 1).trim() : block;
       if (body) {
         sections.push({
@@ -57,12 +62,12 @@ function splitTextIntoChapters(rawText: string): DraftChapter[] {
     if (sections.length > 0) return sections.slice(0, 40);
   }
 
-  // Fallback: split cleanly into readable chunks under Firestore limits
   const chunks: DraftChapter[] = [];
   for (let i = 0; i < cleaned.length; i += maxChunk) {
     const partIndex = Math.floor(i / maxChunk) + 1;
     chunks.push({
-      title: chunks.length === 0 && cleaned.length <= maxChunk ? 'মূল অংশ' : `অধ্যায় ${partIndex}`,
+      title:
+        chunks.length === 0 && cleaned.length <= maxChunk ? 'মূল অংশ' : `অধ্যায় ${partIndex}`,
       content: cleaned.slice(i, i + maxChunk),
     });
   }
@@ -71,6 +76,7 @@ function splitTextIntoChapters(rawText: string): DraftChapter[] {
 
 export const UploadBookView: React.FC<UploadBookViewProps> = ({
   user,
+  isAdmin,
   onRequireSignIn,
   onBookUploaded,
 }) => {
@@ -90,6 +96,57 @@ export const UploadBookView: React.FC<UploadBookViewProps> = ({
   const [submitting, setSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState('');
   const [successMsg, setSuccessMsg] = useState('');
+
+  // Strict Admin-Only Private Upload Gate
+  if (!user) {
+    return (
+      <section className="max-w-2xl mx-auto py-8">
+        <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-5 text-center">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-400 flex items-center justify-center">
+            <Lock className="w-6 h-6" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100">
+              প্রাইভেট অ্যাডমিন আপলোড সিস্টেম
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              বইঘরে নিরাপত্তার স্বার্থে শুধুমাত্র নির্ধারিত অ্যাডমিন বই আপলোড করতে পারবেন। আপনি যদি অ্যাডমিন হন, আপনার Google অ্যাকাউন্ট দিয়ে সাইন ইন করুন।
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={onRequireSignIn}
+            className="min-h-[48px] px-6 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors"
+          >
+            অ্যাডমিন Google অ্যাকাউন্টে সাইন ইন
+          </button>
+        </div>
+      </section>
+    );
+  }
+
+  if (!isAdmin) {
+    return (
+      <section className="max-w-2xl mx-auto py-8">
+        <div className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-white dark:bg-slate-900 p-6 sm:p-8 space-y-4 text-center">
+          <div className="w-12 h-12 mx-auto rounded-2xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400 flex items-center justify-center">
+            <ShieldAlert className="w-6 h-6" />
+          </div>
+          <div className="space-y-2">
+            <h2 className="text-xl font-bold text-slate-900 dark:text-slate-100">
+              আপলোড অনুমতি সংরক্ষিত (Admin Only)
+            </h2>
+            <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
+              আপনি বর্তমানে <span className="font-mono-code font-medium">{user.email}</span> দিয়ে লগইন আছেন। বইঘরে প্রাইভেট আপলোড সিস্টেম চালু থাকায় অ্যাডমিন (<span className="font-mono-code">{ADMIN_EMAIL}</span>) ব্যতীত অন্য কেউ বই আপলোড করতে পারবেন না।
+            </p>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              আপনি লাইব্রেরি থেকে যেকোনো বই পড়তে এবং নিজের শেলফে বুকমার্ক করে রাখতে পারবেন।
+            </p>
+          </div>
+        </div>
+      </section>
+    );
+  }
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -147,8 +204,8 @@ export const UploadBookView: React.FC<UploadBookViewProps> = ({
     setErrorMsg('');
     setSuccessMsg('');
 
-    if (!user) {
-      onRequireSignIn();
+    if (!isAdmin) {
+      setErrorMsg('শুধুমাত্র অ্যাডমিন বই আপলোড করতে পারবেন।');
       return;
     }
 
@@ -185,7 +242,7 @@ export const UploadBookView: React.FC<UploadBookViewProps> = ({
     const bookId = `book_${Date.now()}_${Math.random().toString(36).slice(2, 8)}`;
     const totalChars = chaptersToSave.reduce((sum, ch) => sum + ch.content.length, 0);
     const estimatedPages = Math.max(1, Math.min(20000, Math.round(totalChars / 1400)));
-    const uploaderName = (user.displayName || user.email?.split('@')[0] || 'পাঠক').slice(
+    const uploaderName = (user.displayName || user.email?.split('@')[0] || 'অ্যাডমিন').slice(
       0,
       BLUEPRINT_LIMITS.MAX_UPLOADER_NAME_LENGTH,
     );
@@ -238,7 +295,7 @@ export const UploadBookView: React.FC<UploadBookViewProps> = ({
       };
 
       onBookUploaded(createdRecord);
-      setSuccessMsg(`"${cleanTitle}" সফলভাবে বইঘরে আপলোড হয়েছে!`);
+      setSuccessMsg(`"${cleanTitle}" সফলভাবে অ্যাডমিন প্যানেল থেকে বইঘরে আপলোড হয়েছে!`);
       setTitle('');
       setAuthor('');
       setDescription('');
@@ -256,41 +313,26 @@ export const UploadBookView: React.FC<UploadBookViewProps> = ({
 
   return (
     <section className="max-w-5xl mx-auto space-y-6">
-      <div className="space-y-1">
-        <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100">
-          নতুন বই আপলোড করুন
-        </h2>
-        <p className="text-sm text-slate-600 dark:text-slate-400">
-          আপনার ডিভাইস থেকে .txt, .md বা .pdf ফাইল আপলোড করুন অথবা সরাসরি বইয়ের লেখা লিখে প্রকাশ করুন।
-        </p>
-      </div>
-
-      {!user && (
-        <div className="rounded-2xl border border-teal-700/25 bg-teal-50/70 dark:bg-teal-950/40 dark:border-teal-500/30 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-          <div className="space-y-0.5">
-            <p className="text-sm font-semibold text-teal-900 dark:text-teal-100">
-              বই আপলোড ও ক্লাউড সেভের জন্য সাইন ইন প্রয়োজন
-            </p>
-            <p className="text-xs text-teal-800/80 dark:text-teal-200/80">
-              Google অ্যাকাউন্ট দিয়ে লগইন করলে আপনার আপলোড করা বই সকল ডিভাইসে নিরাপদ থাকবে।
-            </p>
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-1">
+          <div className="inline-flex items-center gap-1.5 text-xs font-semibold text-teal-700 dark:text-teal-400">
+            <ShieldCheck className="w-4 h-4" />
+            <span>ভেরিফায়েড অ্যাডমিন সেশন ({user.email})</span>
           </div>
-          <button
-            type="button"
-            onClick={onRequireSignIn}
-            className="min-h-[44px] px-5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold transition-colors whitespace-nowrap shrink-0"
-          >
-            Google দিয়ে সাইন ইন
-          </button>
+          <h2 className="text-2xl sm:text-3xl font-bold text-slate-900 dark:text-slate-100">
+            অ্যাডমিন প্রাইভেট বই আপলোড
+          </h2>
+          <p className="text-sm text-slate-600 dark:text-slate-400">
+            শুধুমাত্র অ্যাডমিন হিসেবে আপনি নতুন .txt, .md বা .pdf বই পাবলিক বা প্রাইভেটভাবে আপলোড করতে পারবেন।
+          </p>
         </div>
-      )}
+      </div>
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
         <form
           onSubmit={(e) => void handleSubmit(e)}
           className="lg:col-span-8 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 sm:p-6 space-y-5"
         >
-          {/* File Drop / Picker */}
           <label className="block rounded-2xl border-2 border-dashed border-slate-300 dark:border-slate-700 hover:border-teal-700 dark:hover:border-teal-500 bg-slate-50/70 dark:bg-slate-950/60 p-5 text-center cursor-pointer transition-colors">
             <input
               type="file"
@@ -300,7 +342,7 @@ export const UploadBookView: React.FC<UploadBookViewProps> = ({
             />
             <UploadCloud className="w-8 h-8 mx-auto text-teal-700 dark:text-teal-400 mb-2" />
             <p className="text-sm font-semibold text-slate-900 dark:text-slate-100">
-              ফোন বা কম্পিউটার থেকে বইয়ের ফাইল বেছে নিন
+              ডিভাইস থেকে বইয়ের ফাইল বেছে নিন
             </p>
             <p className="text-xs text-slate-500 dark:text-slate-400 mt-1">
               সমর্থিত ফরম্যাট: .TXT, .MD (ক্লাউড সিঙ্ক) ও .PDF (অফলাইন রিডার)
@@ -396,7 +438,6 @@ export const UploadBookView: React.FC<UploadBookViewProps> = ({
             />
           </label>
 
-          {/* Visibility & Cover Theme */}
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
               <span className="text-xs font-semibold text-slate-700 dark:text-slate-300">
@@ -425,7 +466,7 @@ export const UploadBookView: React.FC<UploadBookViewProps> = ({
                   }`}
                 >
                   <Lock className="w-3.5 h-3.5" />
-                  <span>ব্যক্তিগত (Private)</span>
+                  <span>অ্যাডমিন প্রাইভেট</span>
                 </button>
               </div>
             </div>
@@ -510,11 +551,10 @@ export const UploadBookView: React.FC<UploadBookViewProps> = ({
             disabled={submitting}
             className="w-full min-h-[48px] rounded-xl bg-teal-700 hover:bg-teal-800 disabled:opacity-50 text-white text-sm font-semibold transition-colors"
           >
-            {submitting ? 'আপলোড হচ্ছে...' : 'বইঘরে প্রকাশ করুন'}
+            {submitting ? 'আপলোড হচ্ছে...' : 'অ্যাডমিন প্যানেল থেকে প্রকাশ করুন'}
           </button>
         </form>
 
-        {/* Live Cover Preview */}
         <aside className="lg:col-span-4 rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-5 space-y-4">
           <h3 className="text-sm font-bold text-slate-900 dark:text-slate-100">
             লাইভ মলাট প্রিভিউ
@@ -531,7 +571,7 @@ export const UploadBookView: React.FC<UploadBookViewProps> = ({
               {category} · {language}
             </p>
             <p>
-              {visibility === 'public' ? 'সবার জন্য উন্মুক্ত' : 'শুধু আপনার শেলফে'}
+              {visibility === 'public' ? 'সবার জন্য উন্মুক্ত' : 'শুধু অ্যাডমিন প্রাইভেট'}
             </p>
           </div>
         </aside>

@@ -32,6 +32,14 @@ service cloud.firestore {
       return isSignedIn() && request.auth.uid == userId;
     }
 
+    // Bootstrapped Admin Gate (Verified Email + Admins Registry)
+    function isAdmin() {
+      return isVerifiedUser() && (
+        request.auth.token.email == 'mdrabbimia.info@gmail.com' ||
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid))
+      );
+    }
+
     // Entity Validators (Anti-Update-Gap Blueprints)
     function isValidUserProfile(data) {
       return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
@@ -51,11 +59,24 @@ service cloud.firestore {
         'কবিতা',
         'ইসলামিক',
         'বিজ্ঞান ও প্রযুক্তি',
+        'প্রোগ্রামিং ও কোডিং',
         'ইতিহাস',
         'একাডেমিক',
         'আত্ম-উন্নয়ন',
         'শিশুতোষ',
         'অন্যান্য'
+      ];
+    }
+
+    function isValidBookLanguage(lang) {
+      return lang in [
+        'বাংলা',
+        'English',
+        'দ্বিভাষিক',
+        'আরবি',
+        'হিন্দি',
+        'উর্দু',
+        'অন্যান্য ভাষা'
       ];
     }
 
@@ -96,7 +117,7 @@ service cloud.firestore {
         && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
         && data.author is string && data.author.size() >= 1 && data.author.size() <= 120
         && data.category is string && isValidBookCategory(data.category)
-        && data.language is string && data.language in ['বাংলা', 'English', 'দ্বিভাষিক']
+        && data.language is string && isValidBookLanguage(data.language)
         && data.description is string && data.description.size() <= 1200
         && data.coverTheme is string && data.coverTheme in ['emerald', 'navy', 'amber', 'sage', 'charcoal', 'crimson']
         && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 300))
@@ -134,9 +155,16 @@ service cloud.firestore {
         && data.updatedAt is timestamp;
     }
 
+    // Admins Registry (Client Writes Forbidden to Prevent Privilege Escalation)
+    match /admins/{adminId} {
+      allow get: if isValidId(adminId) && (isOwner(adminId) || isAdmin());
+      allow list: if isAdmin();
+      allow write: if false;
+    }
+
     // Users Collection (PII Isolated - Owner Only)
     match /users/{userId} {
-      allow get: if isValidId(userId) && isOwner(userId);
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
       allow list: if false;
       allow create: if isVerifiedUser()
         && isValidId(userId)
@@ -181,22 +209,20 @@ service cloud.firestore {
       }
     }
 
-    // Books Collection
+    // Books Collection (Admin-Only Private Upload, Edit & Delete)
     match /books/{bookId} {
       allow get: if isValidId(bookId)
-        && (existing().visibility == 'public' || (isSignedIn() && existing().uploaderId == request.auth.uid));
-      allow list: if existing().visibility == 'public'
-        || (isSignedIn() && existing().uploaderId == request.auth.uid);
-      allow create: if isVerifiedUser()
+        && (existing().visibility == 'public' || isAdmin());
+      allow list: if existing().visibility == 'public' || isAdmin();
+      allow create: if isAdmin()
         && isValidId(bookId)
         && isValidBook(incoming())
         && incoming().uploaderId == request.auth.uid
         && incoming().createdAt == request.time
         && incoming().updatedAt == request.time;
-      allow update: if isVerifiedUser()
+      allow update: if isAdmin()
         && isValidId(bookId)
         && isValidBook(incoming())
-        && existing().uploaderId == request.auth.uid
         && incoming().uploaderId == existing().uploaderId
         && incoming().uploaderName == existing().uploaderName
         && incoming().fileFormat == existing().fileFormat
@@ -215,24 +241,22 @@ service cloud.firestore {
           'visibility',
           'updatedAt'
         ]);
-      allow delete: if isVerifiedUser()
-        && isValidId(bookId)
-        && existing().uploaderId == request.auth.uid;
+      allow delete: if isAdmin() && isValidId(bookId);
 
-      // Chapters Subcollection (Master Gate tied to Parent Book)
+      // Chapters Subcollection (Master Gate tied to Parent Book, Admin-Only Write)
       match /chapters/{chapterId} {
         allow get: if isValidId(bookId)
           && isValidId(chapterId)
           && (
             get(/databases/$(database)/documents/books/$(bookId)).data.visibility == 'public'
-            || (isSignedIn() && get(/databases/$(database)/documents/books/$(bookId)).data.uploaderId == request.auth.uid)
+            || isAdmin()
           );
         allow list: if isValidId(bookId)
           && (
             get(/databases/$(database)/documents/books/$(bookId)).data.visibility == 'public'
-            || (isSignedIn() && get(/databases/$(database)/documents/books/$(bookId)).data.uploaderId == request.auth.uid)
+            || isAdmin()
           );
-        allow create: if isVerifiedUser()
+        allow create: if isAdmin()
           && isValidId(bookId)
           && isValidId(chapterId)
           && isValidChapter(incoming())
@@ -241,19 +265,15 @@ service cloud.firestore {
           && incoming().createdAt == request.time
           && existsAfter(/databases/$(database)/documents/books/$(bookId))
           && getAfter(/databases/$(database)/documents/books/$(bookId)).data.uploaderId == request.auth.uid;
-        allow update: if isVerifiedUser()
+        allow update: if isAdmin()
           && isValidId(bookId)
           && isValidId(chapterId)
           && isValidChapter(incoming())
           && incoming().bookId == existing().bookId
           && incoming().uploaderId == existing().uploaderId
           && incoming().createdAt == existing().createdAt
-          && get(/databases/$(database)/documents/books/$(bookId)).data.uploaderId == request.auth.uid
           && incoming().diff(existing()).affectedKeys().hasOnly(['chapterIndex', 'title', 'content']);
-        allow delete: if isVerifiedUser()
-          && isValidId(bookId)
-          && isValidId(chapterId)
-          && get(/databases/$(database)/documents/books/$(bookId)).data.uploaderId == request.auth.uid;
+        allow delete: if isAdmin() && isValidId(bookId) && isValidId(chapterId);
       }
     }
   }

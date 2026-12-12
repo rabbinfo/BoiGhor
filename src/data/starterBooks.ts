@@ -79,7 +79,7 @@ export const STARTER_BOOKS: BookRecord[] = [
     id: 'starter_android_kotlin',
     title: 'Modern Android with Kotlin & Compose',
     author: 'Nafis Chowdhury',
-    category: 'একাডেমিক',
+    category: 'প্রোগ্রামিং ও কোডিং',
     language: 'দ্বিভাষিক',
     description:
       'অ্যান্ড্রয়েড অ্যাপ ডেভেলপমেন্টের জন্য Kotlin, Jetpack Compose, Material 3 এবং Firebase আর্কিটেকচারের ব্যবহারিক নির্দেশিকা।',
@@ -87,6 +87,23 @@ export const STARTER_BOOKS: BookRecord[] = [
     fileFormat: 'markdown',
     pageCount: 156,
     chapterCount: 2,
+    visibility: 'public',
+    uploaderId: 'boighor_editorial',
+    uploaderName: 'বইঘর সম্পাদকীয়',
+    isStarter: true,
+  },
+  {
+    id: 'starter_polyglot_coding',
+    title: 'Python, JavaScript ও Kotlin মাস্টারগাইড',
+    author: 'রাব্বি মিয়া ও বইঘর টিম',
+    category: 'প্রোগ্রামিং ও কোডিং',
+    language: 'দ্বিভাষিক',
+    description:
+      'একই প্রজেক্টে Python ব্যাকএন্ড অটোমেশন, JavaScript/TypeScript ওয়েব অ্যাপ এবং Kotlin দিয়ে নেটিভ অ্যান্ড্রয়েড অ্যাপ তৈরির পূর্ণাঙ্গ গাইড।',
+    coverTheme: 'crimson',
+    fileFormat: 'markdown',
+    pageCount: 280,
+    chapterCount: 3,
     visibility: 'public',
     uploaderId: 'boighor_editorial',
     uploaderName: 'বইঘর সম্পাদকীয়',
@@ -223,6 +240,34 @@ Jetpack Compose হলো Declarative UI টুলকিট—অর্থাৎ
 2. State Layer: ViewModel + Kotlin Coroutines & StateFlow
 3. Local Cache: Room Database (SQLite) + Device Storage (PDF/EPUB)
 4. Cloud Sync: Firebase Firestore + Firebase Storage + Google Auth`,
+    },
+  ],
+  starter_polyglot_coding: [
+    {
+      id: 'ch_1',
+      bookId: 'starter_polyglot_coding',
+      chapterIndex: 0,
+      title: 'অধ্যায় ১: Python দিয়ে অটোমেশন ও PDF প্রসেসিং',
+      uploaderId: 'boighor_editorial',
+      content: `Python বিশ্বের অন্যতম শক্তিশালী ও সহজলভ্য প্রোগ্রামিং ভাষা। BoiGhor-এর অ্যাডমিন সিস্টেমে Python ব্যবহার করে আপনি হাজার হাজার PDF বা টেক্সট বই স্বয়ংক্রিয়ভাবে অধ্যায়ে ভাগ করে Firestore-এ আপলোড করতে পারেন।
+
+বিশেষত PyMuPDF (fitz) এবং firebase-admin প্যাকেজ ব্যবহার করে বড় PDF বই থেকে অধ্যায় বের করে ডাটাবেসে সংরক্ষণ করা অত্যন্ত দ্রুত ও নির্ভরযোগ্য।`,
+    },
+    {
+      id: 'ch_2',
+      bookId: 'starter_polyglot_coding',
+      chapterIndex: 1,
+      title: 'অধ্যায় ২: JavaScript ও TypeScript-এ ওয়েব ও PWA',
+      uploaderId: 'boighor_editorial',
+      content: `JavaScript এবং TypeScript ছাড়া আধুনিক ওয়েব অ্যাপ কল্পনা করা যায় না। React 19, Vite PWA এবং Tailwind CSS ব্যবহার করে BoiGhor এমনভাবে তৈরি করা হয়েছে যেন ব্রাউজার থেকেই এটি অ্যান্ড্রয়েড ফোনে সরাসরি ইনস্টল হয়ে অফলাইনেও কাজ করে।`,
+    },
+    {
+      id: 'ch_3',
+      bookId: 'starter_polyglot_coding',
+      chapterIndex: 2,
+      title: 'অধ্যায় ৩: Kotlin দিয়ে নেটিভ অ্যান্ড্রয়েড (Play Store)',
+      uploaderId: 'boighor_editorial',
+      content: `আপনি যদি গুগল প্লে স্টোরে সরাসরি APK বা AAB ফাইল প্রকাশ করতে চান, তবে Kotlin ও Jetpack Compose সেরা সমাধান। Kotlin কোড Java-র সাথে ১০০% সামঞ্জস্যপূর্ণ এবং মেমোরি সেফটি নিশ্চিত করে।`,
     },
   ],
 };

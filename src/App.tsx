@@ -3,6 +3,7 @@ import {
   BookOpen,
   Compass,
   Library,
+  Lock,
   LogIn,
   LogOut,
   Moon,
@@ -27,6 +28,7 @@ import {
 import { auth, db, googleProvider, handleFirestoreError, OperationType } from './firebase';
 import { HERO_LIBRARY_IMAGE, STARTER_BOOKS } from './data/starterBooks';
 import {
+  ADMIN_EMAIL,
   AppTab,
   BOOK_CATEGORIES,
   BOOK_LANGUAGES,
@@ -44,6 +46,7 @@ import { OfflineIndicator } from './components/OfflineIndicator';
 export default function App() {
   const [activeTab, setActiveTab] = useState<AppTab>('library');
   const [user, setUser] = useState<User | null>(null);
+  const [isAdminDoc, setIsAdminDoc] = useState(false);
   const [authReady, setAuthReady] = useState(false);
   const [authBusy, setAuthBusy] = useState(false);
   const [authNotice, setAuthNotice] = useState('');
@@ -63,6 +66,12 @@ export default function App() {
     return window.localStorage.getItem('boighor_theme') === 'dark';
   });
 
+  const isAdmin = Boolean(
+    user &&
+      user.emailVerified &&
+      (user.email?.toLowerCase() === ADMIN_EMAIL.toLowerCase() || isAdminDoc),
+  );
+
   useEffect(() => {
     const root = document.documentElement;
     if (isDark) {
@@ -79,19 +88,37 @@ export default function App() {
       setUser(nextUser);
       setAuthReady(true);
       if (!nextUser) {
+        setIsAdminDoc(false);
         setShelfMap({});
       }
     });
     return unsubscribe;
   }, []);
 
-  // Sync user profile and personal bookshelf once authenticated
+  // Sync user profile, admin check, and personal bookshelf once authenticated
   useEffect(() => {
     if (!authReady || !user) return;
     const currentUser = user;
     let active = true;
 
     async function syncProfileAndShelf() {
+      const adminPath = `admins/${currentUser.uid}`;
+      try {
+        const adminSnap = await getDoc(doc(db, 'admins', currentUser.uid));
+        if (active) {
+          setIsAdminDoc(adminSnap.exists());
+        }
+      } catch (error) {
+        if (
+          error instanceof Error &&
+          error.message.toLowerCase().includes('permission')
+        ) {
+          if (active) setIsAdminDoc(false);
+        } else {
+          handleFirestoreError(error, OperationType.GET, adminPath);
+        }
+      }
+
       const userPath = `users/${currentUser.uid}`;
       const userRef = doc(db, 'users', currentUser.uid);
       try {
@@ -145,7 +172,7 @@ export default function App() {
     };
   }, [authReady, user]);
 
-  // Load public books + signed-in user's own private/public books
+  // Load public books (+ private books strictly if Admin)
   useEffect(() => {
     if (!authReady) return;
     let active = true;
@@ -165,11 +192,11 @@ export default function App() {
           });
         });
 
-        if (user) {
-          const mySnap = await getDocs(
-            query(collection(db, booksPath), where('uploaderId', '==', user.uid), limit(40)),
+        if (isAdmin) {
+          const privateSnap = await getDocs(
+            query(collection(db, booksPath), where('visibility', '==', 'private'), limit(40)),
           );
-          mySnap.docs.forEach((d) => {
+          privateSnap.docs.forEach((d) => {
             mergedMap.set(d.id, {
               id: d.id,
               ...(d.data() as Omit<BookRecord, 'id'>),
@@ -192,7 +219,7 @@ export default function App() {
     return () => {
       active = false;
     };
-  }, [authReady, user]);
+  }, [authReady, isAdmin]);
 
   const handleSignIn = async () => {
     setAuthBusy(true);
@@ -246,10 +273,12 @@ export default function App() {
     activeTab === 'library'
       ? 'লাইব্রেরি'
       : activeTab === 'upload'
-        ? 'বই আপলোড'
+        ? isAdmin
+          ? 'অ্যাডমিন আপলোড'
+          : 'প্রাইভেট আপলোড'
         : activeTab === 'shelf'
           ? 'আমার শেলফ'
-          : 'অ্যাপ গাইড';
+          : 'কোড ও স্ট্যাক';
 
   return (
     <div id="top" className="min-h-screen flex flex-col bg-[#FAF9F6] dark:bg-slate-950 text-slate-900 dark:text-slate-100">
@@ -268,9 +297,9 @@ export default function App() {
             {(
               [
                 { id: 'library', label: 'লাইব্রেরি' },
-                { id: 'upload', label: 'বই আপলোড' },
+                { id: 'upload', label: isAdmin ? 'অ্যাডমিন আপলোড' : 'প্রাইভেট আপলোড' },
                 { id: 'shelf', label: 'আমার শেলফ' },
-                { id: 'blueprint', label: 'অ্যাপ গাইড' },
+                { id: 'blueprint', label: 'কোড ও স্ট্যাক' },
               ] as { id: AppTab; label: string }[]
             ).map((navItem) => {
               const active = activeTab === navItem.id;
@@ -301,7 +330,7 @@ export default function App() {
               >
                 <UserIcon className="w-3.5 h-3.5" aria-hidden="true" />
                 <span className="max-w-[120px] truncate">
-                  {user.displayName?.split(' ')[0] || 'অ্যাকাউন্ট'}
+                  {isAdmin ? 'Admin' : user.displayName?.split(' ')[0] || 'অ্যাকাউন্ট'}
                 </span>
                 <LogOut className="w-3.5 h-3.5 opacity-60" aria-hidden="true" />
               </button>
@@ -373,25 +402,36 @@ export default function App() {
               <div className="lg:col-span-7 flex flex-col justify-between space-y-5">
                 <div className="space-y-3">
                   <p className="text-xs font-semibold text-teal-700 dark:text-teal-400">
-                    ডিজিটাল বাংলা ও ইংরেজি লাইব্রেরি · অ্যান্ড্রয়েড ও ওয়েব অ্যাপ
+                    ডিজিটাল বহুভাষিক লাইব্রেরি · অ্যাডমিন-নিয়ন্ত্রিত প্রকাশনা
                   </p>
                   <h1 className="font-serif-book text-2xl sm:text-4xl font-bold text-slate-900 dark:text-slate-100 leading-tight [text-wrap:balance]">
-                    সকল ধরনের বই আপলোড করুন, পড়ুন এবং নিজের শেলফে সাজিয়ে রাখুন
+                    বাংলা, ইংরেজি ও প্রোগ্রামিং বইয়ের সুরক্ষিত ডিজিটাল সংগ্রহশালা
                   </h1>
                   <p className="text-sm sm:text-base text-slate-600 dark:text-slate-300 leading-relaxed max-w-2xl">
-                    উপন্যাস, গল্প, কবিতা, ইসলামিক, একাডেমিক বা বিজ্ঞান—যেকোনো .TXT, .MD কিংবা .PDF বই সরাসরি আপলোড করে পড়ুন সাদা, সেপিয়া বা ডার্ক মোডে।
+                    সাহিত্য, ইতিহাস, ইসলামিক গ্রন্থ থেকে শুরু করে Python, JavaScript ও Kotlin কোডিং বই—পড়ুন সাদা, সেপিয়া বা ডার্ক মোডে। বই আপলোড সিস্টেমটি সম্পূর্ণ অ্যাডমিন-সুরক্ষিত।
                   </p>
                 </div>
 
                 <div className="flex flex-wrap items-center gap-3 pt-1">
-                  <button
-                    type="button"
-                    onClick={() => setActiveTab('upload')}
-                    className="min-h-[44px] px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
-                  >
-                    <PlusSquare className="w-4 h-4" aria-hidden="true" />
-                    <span>নতুন বই আপলোড</span>
-                  </button>
+                  {isAdmin ? (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('upload')}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <PlusSquare className="w-4 h-4" aria-hidden="true" />
+                      <span>অ্যাডমিন বই আপলোড</span>
+                    </button>
+                  ) : (
+                    <button
+                      type="button"
+                      onClick={() => setActiveTab('shelf')}
+                      className="min-h-[44px] px-5 py-2.5 rounded-xl bg-teal-700 hover:bg-teal-800 text-white text-sm font-semibold inline-flex items-center gap-2 transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                    >
+                      <BookOpen className="w-4 h-4" aria-hidden="true" />
+                      <span>আমার শেলফ দেখুন</span>
+                    </button>
+                  )}
 
                   <PWAInstallButton />
 
@@ -559,6 +599,7 @@ export default function App() {
         {activeTab === 'upload' && (
           <UploadBookView
             user={user}
+            isAdmin={isAdmin}
             onRequireSignIn={() => void handleSignIn()}
             onBookUploaded={(newBook) => {
               setCloudBooks((prev) => [newBook, ...prev]);
@@ -569,6 +610,7 @@ export default function App() {
         {activeTab === 'shelf' && (
           <ShelfView
             user={user}
+            isAdmin={isAdmin}
             books={allBooks}
             shelfItems={shelfMap}
             onOpenBook={(book) => setActiveBook(book)}
@@ -604,9 +646,13 @@ export default function App() {
         {(
           [
             { id: 'library', label: 'লাইব্রেরি', Icon: Library },
-            { id: 'upload', label: 'আপলোড', Icon: PlusSquare },
+            {
+              id: 'upload',
+              label: isAdmin ? 'আপলোড' : 'প্রাইভেট',
+              Icon: isAdmin ? PlusSquare : Lock,
+            },
             { id: 'shelf', label: 'শেলফ', Icon: BookOpen },
-            { id: 'blueprint', label: 'অ্যাপ গাইড', Icon: Compass },
+            { id: 'blueprint', label: 'কোড ও স্ট্যাক', Icon: Compass },
           ] as { id: AppTab; label: string; Icon: React.ElementType }[]
         ).map(({ id, label, Icon }) => {
           const active = activeTab === id;

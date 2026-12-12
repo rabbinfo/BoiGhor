@@ -18,6 +18,7 @@ import { deleteLocalPdf } from '../utils/localPdfStore';
 
 interface ShelfViewProps {
   user: User | null;
+  isAdmin: boolean;
   books: BookRecord[];
   shelfItems: Record<string, ShelfItemRecord>;
   onOpenBook: (book: BookRecord) => void;
@@ -29,6 +30,7 @@ interface ShelfViewProps {
 
 export const ShelfView: React.FC<ShelfViewProps> = ({
   user,
+  isAdmin,
   books,
   shelfItems,
   onOpenBook,
@@ -48,7 +50,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
             আপনার ব্যক্তিগত বইয়ের শেলফ
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400 leading-relaxed">
-            বুকমার্ক করা বই, পড়ার অগ্রগতি এবং আপনার আপলোড করা সকল বই দেখতে Google দিয়ে সাইন ইন করুন।
+            বুকমার্ক করা বই এবং পড়ার অগ্রগতি দেখতে Google দিয়ে সাইন ইন করুন।
           </p>
           <button
             type="button"
@@ -63,9 +65,10 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
   }
 
   const savedEntries = Object.values(shelfItems);
-  const myUploadedBooks = books.filter((b) => !b.isStarter && b.uploaderId === user.uid);
+  const myUploadedBooks = isAdmin ? books.filter((b) => !b.isStarter) : [];
 
   const handleToggleVisibility = async (book: BookRecord) => {
+    if (!isAdmin) return;
     setBusyId(book.id);
     const nextVisibility = book.visibility === 'public' ? 'private' : 'public';
     try {
@@ -82,6 +85,7 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
   };
 
   const handleDeleteBook = async (book: BookRecord) => {
+    if (!isAdmin) return;
     setBusyId(book.id);
     try {
       const chaptersSnap = await getDocs(
@@ -112,37 +116,41 @@ export const ShelfView: React.FC<ShelfViewProps> = ({
             আমার বইয়ের শেলফ
           </h2>
           <p className="text-sm text-slate-600 dark:text-slate-400">
-            সংরক্ষিত বই ও আপনার আপলোড করা প্রকাশনা পরিচালনা করুন।
+            {isAdmin
+              ? 'সংরক্ষিত বই ও অ্যাডমিন প্রকাশিত বইসমূহ পরিচালনা করুন।'
+              : 'আপনার বুকমার্ক করা বই ও পড়ার অগ্রগতি এখানে সংরক্ষিত আছে।'}
           </p>
         </div>
 
-        <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 self-start">
-          <button
-            type="button"
-            onClick={() => setSubTab('saved')}
-            className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-              subTab === 'saved'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            সংরক্ষিত ({savedEntries.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setSubTab('uploaded')}
-            className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
-              subTab === 'uploaded'
-                ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
-                : 'text-slate-600 dark:text-slate-400'
-            }`}
-          >
-            আমার আপলোড ({myUploadedBooks.length})
-          </button>
-        </div>
+        {isAdmin && (
+          <div className="inline-flex p-1 rounded-xl bg-slate-100 dark:bg-slate-800 self-start">
+            <button
+              type="button"
+              onClick={() => setSubTab('saved')}
+              className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                subTab === 'saved'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              সংরক্ষিত ({savedEntries.length})
+            </button>
+            <button
+              type="button"
+              onClick={() => setSubTab('uploaded')}
+              className={`min-h-[40px] px-4 rounded-lg text-xs font-semibold transition-colors whitespace-nowrap ${
+                subTab === 'uploaded'
+                  ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 shadow-sm'
+                  : 'text-slate-600 dark:text-slate-400'
+              }`}
+            >
+              অ্যাডমিন বই ({myUploadedBooks.length})
+            </button>
+          </div>
+        )}
       </div>
 
-      {subTab === 'saved' ? (
+      {(!isAdmin || subTab === 'saved') ? (
         savedEntries.length === 0 ? (
           <div className="rounded-2xl border border-slate-200 dark:border-slate-800 bg-white dark:bg-slate-900 p-10 text-center space-y-3">
             <p className="text-sm text-slate-600 dark:text-slate-400">
