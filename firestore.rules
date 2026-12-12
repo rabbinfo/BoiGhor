@@ -1,0 +1,260 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global Safety Net: Default Deny
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // Global Hardened Primitives
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    // Entity Validators (Anti-Update-Gap Blueprints)
+    function isValidUserProfile(data) {
+      return data.keys().hasAll(['uid', 'displayName', 'email', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'displayName', 'email', 'photoURL', 'createdAt', 'updatedAt'])
+        && data.uid is string && isValidId(data.uid)
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 100
+        && data.email is string && data.email.size() >= 3 && data.email.size() <= 200
+        && (!('photoURL' in data) || (data.photoURL is string && data.photoURL.size() <= 500))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidBookCategory(cat) {
+      return cat in [
+        'উপন্যাস',
+        'গল্প',
+        'কবিতা',
+        'ইসলামিক',
+        'বিজ্ঞান ও প্রযুক্তি',
+        'ইতিহাস',
+        'একাডেমিক',
+        'আত্ম-উন্নয়ন',
+        'শিশুতোষ',
+        'অন্যান্য'
+      ];
+    }
+
+    function isValidBook(data) {
+      return data.keys().hasAll([
+          'title',
+          'author',
+          'category',
+          'language',
+          'description',
+          'coverTheme',
+          'fileFormat',
+          'pageCount',
+          'chapterCount',
+          'visibility',
+          'uploaderId',
+          'uploaderName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'title',
+          'author',
+          'category',
+          'language',
+          'description',
+          'coverTheme',
+          'coverImage',
+          'fileFormat',
+          'pageCount',
+          'chapterCount',
+          'visibility',
+          'uploaderId',
+          'uploaderName',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.author is string && data.author.size() >= 1 && data.author.size() <= 120
+        && data.category is string && isValidBookCategory(data.category)
+        && data.language is string && data.language in ['বাংলা', 'English', 'দ্বিভাষিক']
+        && data.description is string && data.description.size() <= 1200
+        && data.coverTheme is string && data.coverTheme in ['emerald', 'navy', 'amber', 'sage', 'charcoal', 'crimson']
+        && (!('coverImage' in data) || (data.coverImage is string && data.coverImage.size() <= 300))
+        && data.fileFormat is string && data.fileFormat in ['text', 'markdown', 'pdf']
+        && data.pageCount is int && data.pageCount >= 1 && data.pageCount <= 20000
+        && data.chapterCount is int && data.chapterCount >= 1 && data.chapterCount <= 500
+        && data.visibility is string && data.visibility in ['public', 'private']
+        && data.uploaderId is string && isValidId(data.uploaderId)
+        && data.uploaderName is string && data.uploaderName.size() >= 1 && data.uploaderName.size() <= 100
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChapter(data) {
+      return data.keys().hasAll(['bookId', 'chapterIndex', 'title', 'content', 'uploaderId', 'createdAt'])
+        && data.keys().hasOnly(['bookId', 'chapterIndex', 'title', 'content', 'uploaderId', 'createdAt'])
+        && data.bookId is string && isValidId(data.bookId)
+        && data.chapterIndex is int && data.chapterIndex >= 0 && data.chapterIndex <= 500
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 160
+        && data.content is string && data.content.size() >= 1 && data.content.size() <= 150000
+        && data.uploaderId is string && isValidId(data.uploaderId)
+        && data.createdAt is timestamp;
+    }
+
+    function isValidShelfItem(data) {
+      return data.keys().hasAll(['bookId', 'userId', 'status', 'currentChapter', 'isFavorite', 'bookTitle', 'bookAuthor', 'updatedAt'])
+        && data.keys().hasOnly(['bookId', 'userId', 'status', 'currentChapter', 'isFavorite', 'bookTitle', 'bookAuthor', 'updatedAt'])
+        && data.bookId is string && isValidId(data.bookId)
+        && data.userId is string && isValidId(data.userId)
+        && data.status is string && data.status in ['reading', 'saved', 'completed']
+        && data.currentChapter is int && data.currentChapter >= 0 && data.currentChapter <= 500
+        && data.isFavorite is bool
+        && data.bookTitle is string && data.bookTitle.size() >= 1 && data.bookTitle.size() <= 160
+        && data.bookAuthor is string && data.bookAuthor.size() >= 1 && data.bookAuthor.size() <= 120
+        && data.updatedAt is timestamp;
+    }
+
+    // Users Collection (PII Isolated - Owner Only)
+    match /users/{userId} {
+      allow get: if isValidId(userId) && isOwner(userId);
+      allow list: if false;
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == userId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'photoURL', 'updatedAt']);
+      allow delete: if false;
+
+      // Personal Bookshelf & Reading Progress
+      match /shelf/{bookId} {
+        allow get: if isValidId(userId) && isValidId(bookId) && isOwner(userId);
+        allow list: if isValidId(userId) && isOwner(userId);
+        allow create: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(bookId)
+          && isOwner(userId)
+          && isValidShelfItem(incoming())
+          && incoming().userId == userId
+          && incoming().bookId == bookId
+          && incoming().updatedAt == request.time;
+        allow update: if isVerifiedUser()
+          && isValidId(userId)
+          && isValidId(bookId)
+          && isOwner(userId)
+          && isValidShelfItem(incoming())
+          && incoming().userId == existing().userId
+          && incoming().bookId == existing().bookId
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'currentChapter', 'isFavorite', 'bookTitle', 'bookAuthor', 'updatedAt']);
+        allow delete: if isVerifiedUser() && isValidId(userId) && isValidId(bookId) && isOwner(userId);
+      }
+    }
+
+    // Books Collection
+    match /books/{bookId} {
+      allow get: if isValidId(bookId)
+        && (existing().visibility == 'public' || (isSignedIn() && existing().uploaderId == request.auth.uid));
+      allow list: if existing().visibility == 'public'
+        || (isSignedIn() && existing().uploaderId == request.auth.uid);
+      allow create: if isVerifiedUser()
+        && isValidId(bookId)
+        && isValidBook(incoming())
+        && incoming().uploaderId == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedUser()
+        && isValidId(bookId)
+        && isValidBook(incoming())
+        && existing().uploaderId == request.auth.uid
+        && incoming().uploaderId == existing().uploaderId
+        && incoming().uploaderName == existing().uploaderName
+        && incoming().fileFormat == existing().fileFormat
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title',
+          'author',
+          'category',
+          'language',
+          'description',
+          'coverTheme',
+          'coverImage',
+          'pageCount',
+          'chapterCount',
+          'visibility',
+          'updatedAt'
+        ]);
+      allow delete: if isVerifiedUser()
+        && isValidId(bookId)
+        && existing().uploaderId == request.auth.uid;
+
+      // Chapters Subcollection (Master Gate tied to Parent Book)
+      match /chapters/{chapterId} {
+        allow get: if isValidId(bookId)
+          && isValidId(chapterId)
+          && (
+            get(/databases/$(database)/documents/books/$(bookId)).data.visibility == 'public'
+            || (isSignedIn() && get(/databases/$(database)/documents/books/$(bookId)).data.uploaderId == request.auth.uid)
+          );
+        allow list: if isValidId(bookId)
+          && (
+            get(/databases/$(database)/documents/books/$(bookId)).data.visibility == 'public'
+            || (isSignedIn() && get(/databases/$(database)/documents/books/$(bookId)).data.uploaderId == request.auth.uid)
+          );
+        allow create: if isVerifiedUser()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && isValidChapter(incoming())
+          && incoming().bookId == bookId
+          && incoming().uploaderId == request.auth.uid
+          && incoming().createdAt == request.time
+          && existsAfter(/databases/$(database)/documents/books/$(bookId))
+          && getAfter(/databases/$(database)/documents/books/$(bookId)).data.uploaderId == request.auth.uid;
+        allow update: if isVerifiedUser()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && isValidChapter(incoming())
+          && incoming().bookId == existing().bookId
+          && incoming().uploaderId == existing().uploaderId
+          && incoming().createdAt == existing().createdAt
+          && get(/databases/$(database)/documents/books/$(bookId)).data.uploaderId == request.auth.uid
+          && incoming().diff(existing()).affectedKeys().hasOnly(['chapterIndex', 'title', 'content']);
+        allow delete: if isVerifiedUser()
+          && isValidId(bookId)
+          && isValidId(chapterId)
+          && get(/databases/$(database)/documents/books/$(bookId)).data.uploaderId == request.auth.uid;
+      }
+    }
+  }
+}

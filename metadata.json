@@ -1,0 +1,6 @@
+{
+  "name": "BoiGhor — ডিজিটাল বইঘর",
+  "description": "সকল ধরনের বই আপলোড, সংরক্ষণ ও পড়ার জন্য একটি আধুনিক বাংলা ও ইংরেজি ডিজিটাল লাইব্রেরি এবং অ্যান্ড্রয়েড-বান্ধব ওয়েব অ্যাপ।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
